@@ -1,0 +1,32 @@
+// LAB 01 | Which file did curl create, and what do we know about its signature?
+// All timestamps are UTC. Repeated digits stand in for hashes. Never submit them to reputation services.
+let alertTime = datetime(2026-06-10 09:15:00);
+let target = "LAB-01";
+let files = datatable(Timestamp:datetime, DeviceId:string, ActionType:string, InitiatingProcessFileName:string, FileName:string, FolderPath:string, SHA1:string, SHA256:string)
+[
+    datetime(2026-06-10 09:14:10), "LAB-01", "FileCreated", "curl.exe", "agent.exe", @"C:\Lab\Temp", "1111111111111111111111111111111111111111", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    datetime(2026-06-10 09:14:40), "LAB-01", "FileCreated", "curl.exe", "helper.dll", @"C:\Lab\Temp", "2222222222222222222222222222222222222222", "",
+    datetime(2026-06-10 09:14:50), "LAB-02", "FileCreated", "curl.exe", "other.exe", @"C:\Lab", "", "",
+    datetime(2026-06-10 08:00:00), "LAB-01", "FileCreated", "curl.exe", "old.exe", @"C:\Lab", "", ""
+];
+let certs = datatable(Timestamp:datetime, DeviceId:string, SHA1:string, IsSigned:bool, IsTrusted:bool, Signer:string)
+[
+    datetime(2026-06-10 09:14:12), "LAB-01", "1111111111111111111111111111111111111111", false, false, "",
+    datetime(2026-06-10 09:15:01), "LAB-02", "2222222222222222222222222222222222222222", true, true, "Example Lab"
+];
+// Analysis | Keep file events even when this device has no matching certificate record.
+files
+| where DeviceId == target and Timestamp between ((alertTime - 5m) .. (alertTime + 5m))
+| where ActionType == "FileCreated" and InitiatingProcessFileName =~ "curl.exe"
+| join kind=leftouter (
+    certs
+    | where DeviceId == target and isnotempty(SHA1)
+    | where Timestamp between ((alertTime - 1d) .. (alertTime + 5m))
+    | summarize arg_max(Timestamp, IsSigned, IsTrusted, Signer) by DeviceId, SHA1
+    | project DeviceId, SHA1, CertTime=Timestamp, IsSigned, IsTrusted, Signer
+) on DeviceId, SHA1
+| extend Signature=case(isnull(CertTime), "Unknown", IsSigned == false, "Unsigned",
+    IsSigned == true and IsTrusted == true, "Signed and trusted",
+    IsSigned == true, "Signed, trust unconfirmed", "Unknown")
+| project Timestamp, DeviceId, FileName, FolderPath, SHA256, SHA1, CertTime, IsSigned, IsTrusted, Signer, Signature
+| order by Timestamp asc

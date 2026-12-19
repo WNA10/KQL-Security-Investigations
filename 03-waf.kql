@@ -1,0 +1,21 @@
+// LAB 03 | Did any request to the flagged upload route pass the WAF?
+let alertTime = datetime(2026-06-12 15:05:00);
+let source = "203.0.113.24";
+let waf = datatable(TimeGenerated:datetime, HttpRequest:dynamic, Action:string, TerminatingRuleId:string)
+[
+    datetime(2026-06-12 15:01:00), dynamic({"clientIp":"203.0.113.24","uri":"/lab/upload","httpMethod":"POST","requestId":"r1"}), "BLOCK", "LabUploadRule",
+    datetime(2026-06-12 15:01:00), dynamic({"clientIp":"203.0.113.24","uri":"/lab/upload","httpMethod":"POST","requestId":"r1"}), "BLOCK", "LabUploadRule",
+    datetime(2026-06-12 15:02:00), dynamic({"clientIp":"203.0.113.24","uri":"/lab/upload","httpMethod":"POST","requestId":"r2"}), "BLOCK", "LabUploadRule",
+    datetime(2026-06-12 15:03:00), dynamic({"clientIp":"203.0.113.24","uri":"/lab/upload","httpMethod":"POST","requestId":"r3"}), "ALLOW", "Default_Action",
+    datetime(2026-06-12 15:04:00), dynamic({"clientIp":"203.0.113.24","uri":"/lab/upload","httpMethod":"GET","requestId":"r4"}), "ALLOW", "Default_Action"
+];
+// Analysis | One fictional web ACL and host. Remove exact duplicate events only.
+waf
+| where TimeGenerated between ((alertTime - 5m) .. alertTime)
+| extend IP=tostring(HttpRequest.clientIp), Route=tostring(HttpRequest.uri),
+    Method=tostring(HttpRequest.httpMethod), RequestId=tostring(HttpRequest.requestId)
+| where IP == source and Route == "/lab/upload" and Method == "POST"
+| distinct TimeGenerated, IP, Route, Method, RequestId, Action, TerminatingRuleId
+| summarize Requests=count(), LastSeen=max(TimeGenerated), RequestIds=make_set(RequestId, 10)
+    by IP, Route, Method, Action, TerminatingRuleId
+| order by LastSeen asc

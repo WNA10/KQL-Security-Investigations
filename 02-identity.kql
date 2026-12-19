@@ -1,0 +1,30 @@
+// LAB 02 | Did a successful sign-in follow failed attempts from the same IP?
+let alertTime = datetime(2026-06-11 11:10:00);
+let account = "analyst@example.invalid";
+let signins = datatable(TimeGenerated:datetime, UserPrincipalName:string, IPAddress:string, AppDisplayName:string, ResultType:string)
+[
+    datetime(2026-06-11 11:05:00), "analyst@example.invalid", "192.0.2.14", "Lab Portal", "0",
+    datetime(2026-06-11 11:06:00), "analyst@example.invalid", "192.0.2.14", "Lab Portal", "50126",
+    datetime(2026-06-11 11:07:00), "analyst@example.invalid", "192.0.2.14", "Lab Portal", "50126",
+    datetime(2026-06-11 11:08:00), "analyst@example.invalid", "198.51.100.7", "Lab Portal", "0",
+    datetime(2026-06-11 11:09:00), "analyst@example.invalid", "192.0.2.14", "Lab Portal", "0",
+    datetime(2026-06-11 11:10:00), "analyst@example.invalid", "192.0.2.14", "Lab Portal", "50126"
+];
+// Analysis | Match on user, IP and app. Only count failures before the first recovery.
+let scope = signins
+    | where TimeGenerated between ((alertTime - 10m) .. alertTime)
+    | where UserPrincipalName =~ account
+    | where isnotempty(IPAddress);
+let failures = scope
+    | where ResultType == "50126"
+    | project UserPrincipalName, IPAddress, AppDisplayName, FailureTime=TimeGenerated;
+let successes = scope
+    | where ResultType == "0"
+    | project UserPrincipalName, IPAddress, AppDisplayName, SuccessTime=TimeGenerated;
+failures
+| join kind=inner (successes) on UserPrincipalName, IPAddress, AppDisplayName
+| where FailureTime < SuccessTime
+| summarize EarlierFailures=count(), FirstFailure=min(FailureTime)
+    by UserPrincipalName, IPAddress, AppDisplayName, SuccessTime
+| summarize arg_min(SuccessTime, FirstFailure, EarlierFailures) by UserPrincipalName, IPAddress, AppDisplayName
+| project UserPrincipalName, IPAddress, AppDisplayName, FirstFailure, EarlierFailures, FirstSuccess=SuccessTime
