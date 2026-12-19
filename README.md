@@ -11,11 +11,17 @@ Three Tier 1 investigations using synthetic events. I use KQL to narrow each ale
 | [02 · Sign-in after failed attempts](02-identity.kql) | Event order and verified user activity | Close after verification |
 | [03 · Upload alert](03-waf.kql) | Effective WAF action per request | Link and escalate |
 
+## ✅ Lab validated · 3 of 3 checks passed
+
+On December 19, 2026, I ran all three queries in **Azure Data Explorer** (`help.Samples`) using synthetic data. The screenshots show the observed results. Each query ends with an extra `project` in the screenshot to fit the relevant columns on screen. The published queries retain the full output.
+
+The checks cover the sample cases only. Live connectors, production schemas and incident outcomes were outside the scope of this lab.
+
 ## Run a case
 
 Open a query above, choose **Raw**, and copy the entire file into a KQL editor such as Microsoft Sentinel Logs. Run the whole script as one query. Each file contains its own sample data, fixed UTC timestamps and analysis. No production tables or external lookups are required. If the editor applies a separate time filter, include June 10–12, 2026.
 
-The outputs below are expected results from the fixtures. The scenarios include fictional analyst notes outside the query results. No customer data is included. The queries have not been run against a Kusto engine.
+The scenarios include fictional analyst notes outside the query results. No customer data is included.
 
 ## 01 · Which files did curl create?
 
@@ -27,6 +33,19 @@ An alert on LAB-01 flags curl writing to a temporary directory. The fictional ch
 | --- | --- | --- | --- | --- |
 | 09:14:10 | agent.exe | false | false | Unsigned |
 | 09:14:40 | helper.dll | null | null | Unknown |
+
+![Azure Data Explorer — agent.exe is unsigned and helper.dll has unknown signature status](01-curl-result.webp)
+
+<details>
+<summary>Reproduce the screenshot columns</summary>
+
+Append this line to the query and run the entire script.
+
+```kusto
+| project Timestamp, DeviceId, FileName, IsSigned, IsTrusted, Signer, Signature
+```
+
+</details>
 
 **Why the join matters.** A matching DLL hash appears on LAB-02. Joining on the hash alone would attribute another endpoint’s observation to LAB-01. An inner join on both keys would hide the DLL. A left outer join preserves both files and makes the missing evidence visible.
 
@@ -46,6 +65,19 @@ An account generated several invalid-credential events. I grouped records by acc
 | --- | --- | ---: | --- |
 | 192.0.2.14 | 11:06 | 2 | 11:09 |
 
+![Azure Data Explorer — Two failures from 192.0.2.14 before the 11:09 UTC sign-in](02-identity-result.webp)
+
+<details>
+<summary>Reproduce the screenshot columns</summary>
+
+Append this line to the query and run the entire script.
+
+```kusto
+| project IPAddress, FirstFailure, EarlierFailures, FirstSuccess
+```
+
+</details>
+
 The 11:05 success happened too early. The 11:08 success came from a different IP. The 11:10 failure occurred after the selected success and still needs an explanation. A shared IP alone cannot establish who signed in.
 
 **Simulated follow-up evidence.** Through a verified support channel, the user confirmed switching between two managed devices after a password change. The identity team matched both sessions to those devices, confirmed the expected MFA activity and traced the final failure to a saved password. The retries stopped after the credential was updated.
@@ -64,6 +96,19 @@ A fictional upload alert references one web ACL and one application. I scoped th
 | --- | --- | ---: | --- |
 | BLOCK | LabUploadRule | 2 | r1, r2 |
 | ALLOW | Default_Action | 1 | r3 |
+
+![Azure Data Explorer — Two blocked POSTs (r1 and r2) and one allowed POST (r3)](03-waf-result.webp)
+
+<details>
+<summary>Reproduce the screenshot columns</summary>
+
+Append this line to the query and run the entire script.
+
+```kusto
+| project IP, Route, Method, Action, Requests, RequestIds
+```
+
+</details>
 
 The duplicate copy of r1 counts once. Request r4 used GET and falls outside the scope. The allowed POST requires follow-up. Its payload could differ from the blocked requests. The logs provide no evidence of a stored file or web shell execution.
 
